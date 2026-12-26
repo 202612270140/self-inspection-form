@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
@@ -117,7 +117,13 @@
 #signatureDialog.signature-fallback{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;z-index:10;box-shadow:0 0 0 100vmax #19324a99;background:white}
 #signatureDraft{height:40vh;height:min(45dvh,360px)}
 #openPrint{font-size:16px;min-height:44px}
-#pdfDownloadReady a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font-size:16px}
+body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;right:0;width:100%;overflow:hidden;overscroll-behavior:none}
+#signatureDraft{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+#pdfDownloadReady .text-button:not([hidden]){display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font-size:16px}
+#pdfSaveStatus{font-size:13px;color:#526a7f;margin:0 0 8px}
+#pdfPreview{margin-bottom:12px}
+#pdfPreview summary{cursor:pointer;padding:10px 12px;color:#155470}
+#pdfPreviewSheets img{display:block;width:100%;height:auto;border:1px solid #d9e3e9;margin-bottom:8px}
 
 </style>
 </head>
@@ -136,6 +142,7 @@
     </section>
 
     <p id="formStartupNotice" class="startup-notice no-print" role="status">如果檢查項目一直沒有出現，請從 Safari 開啟此表單的網頁網址。手機的檔案或通訊軟體預覽可能只顯示頁面，無法使用簽名與 PDF。</p>
+    <p id="embeddedBrowserNotice" class="startup-notice no-print" hidden>你正在使用 App 內建瀏覽器。為了能使用 iPhone 的「儲存到檔案」，請在開始填寫前，把網址複製到 Safari 開啟。</p>
     <form id="inspectionForm">
       <section class="card">
         <div class="section-heading"><span class="step">1</span><h2>檢查基本資料</h2></div>
@@ -232,8 +239,13 @@
         <button class="text-button" type="button" id="openPrint">PDF 已準備好，點此開啟列印</button>
       </div>
       <div id="pdfDownloadReady" class="no-print" hidden>
-        <a id="downloadPdf" class="text-button" target="_blank" rel="noopener">下載 PDF</a>
-        <a id="viewPdf" class="text-button" target="_blank" rel="noopener">開啟 PDF</a>
+        <button id="sharePdf" type="button" class="text-button" hidden>分享／儲存 PDF</button>
+        <a id="downloadPdf" class="text-button" hidden>下載 PDF</a>
+        <p id="pdfSaveStatus" role="status"></p>
+        <details id="pdfPreview">
+          <summary>預覽 PDF</summary>
+          <div id="pdfPreviewSheets"></div>
+        </details>
       </div>
       <label class="field no-print"><span>施工圖附件（選填，可選多張圖片）</span><input id="drawingFiles" type="file" accept="image/*" multiple></label>
       <p class="privacy-note no-print">填寫內容和選取的照片只在此頁面暫存；關閉頁面後不會同步到原自檢表網站。</p>
@@ -581,7 +593,8 @@ updateTitle();
 
 function setupSignature(canvas, interactive = true, beforeStroke = () => {}) {
   const ctx = canvas.getContext("2d");
-  let drawing = false;
+  let activePointer = null;
+  let activeTouch = null;
   function resize() {
     const ratio = window.devicePixelRatio || 1;
     const old = document.createElement("canvas");
@@ -593,14 +606,56 @@ function setupSignature(canvas, interactive = true, beforeStroke = () => {}) {
     ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#183b58";
     if (old.width && old.height) ctx.drawImage(old, 0, 0, old.width, old.height, 0, 0, canvas.clientWidth, canvas.clientHeight);
   }
-  function point(event) { const rect = canvas.getBoundingClientRect(); return {x:event.clientX-rect.left,y:event.clientY-rect.top}; }
+  function startStroke(contact) {
+    beforeStroke();
+    const rect = canvas.getBoundingClientRect();
+    ctx.beginPath();
+    ctx.moveTo(contact.clientX - rect.left, contact.clientY - rect.top);
+  }
+  function extendStroke(contact) {
+    const rect = canvas.getBoundingClientRect();
+    ctx.lineTo(contact.clientX - rect.left, contact.clientY - rect.top);
+    ctx.stroke();
+  }
   if (interactive) {
-  canvas.addEventListener("pointerdown", event => { if (drawing || !event.isPrimary) return; beforeStroke(); drawing = true; canvas.setPointerCapture(event.pointerId); const p=point(event); ctx.beginPath(); ctx.moveTo(p.x,p.y); });
-  canvas.addEventListener("pointermove", event => { if (!drawing) return; const p=point(event); ctx.lineTo(p.x,p.y); ctx.stroke(); });
-  ["pointerup", "pointercancel", "lostpointercapture"].forEach(type => canvas.addEventListener(type, () => { drawing=false; }));
+    canvas.addEventListener("pointerdown", event => {
+      if (event.pointerType === "touch" || !event.isPrimary || activePointer !== null || activeTouch !== null) return;
+      activePointer = event.pointerId;
+      canvas.setPointerCapture(event.pointerId);
+      startStroke(event);
+    });
+    canvas.addEventListener("pointermove", event => {
+      if (event.pointerId === activePointer) extendStroke(event);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      canvas.addEventListener(type, event => {
+        if (event.pointerId === activePointer) activePointer = null;
+      });
+    }
+    canvas.addEventListener("touchstart", event => {
+      if (event.cancelable) event.preventDefault();
+      if (activeTouch !== null || activePointer !== null) return;
+      const touch = event.changedTouches[0];
+      activeTouch = touch.identifier;
+      startStroke(touch);
+    }, {passive:false});
+    canvas.addEventListener("touchmove", event => {
+      if (event.cancelable) event.preventDefault();
+      const touch = Array.from(event.changedTouches).find(contact => contact.identifier === activeTouch);
+      if (touch) extendStroke(touch);
+    }, {passive:false});
+    for (const type of ["touchend", "touchcancel"]) {
+      canvas.addEventListener(type, event => {
+        if (Array.from(event.changedTouches).some(contact => contact.identifier === activeTouch)) activeTouch = null;
+      });
+    }
   }
   if (canvas.clientWidth && canvas.clientHeight) resize();
-  return {clear: () => ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight), resize};
+  return {
+    clear: () => ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight),
+    stop: () => { activePointer = null; activeTouch = null; },
+    resize
+  };
 }
 const pads = new Map([...document.querySelectorAll(".signature-trigger canvas")].map(canvas => [canvas.id, setupSignature(canvas, false)]));
 document.querySelectorAll(".clear-sign").forEach(button => button.addEventListener("click", () => {
@@ -622,6 +677,21 @@ function rememberSignature() {
 }
 const draftPad = setupSignature(signatureDraft, true, rememberSignature);
 let activeSignature;
+let signatureScrollY = null;
+function lockSignatureScroll() {
+  signatureScrollY = window.scrollY;
+  document.body.style.setProperty("--signature-scroll-top", -signatureScrollY + "px");
+  document.body.classList.add("signature-open");
+}
+function unlockSignatureScroll() {
+  if (signatureScrollY === null) return;
+  const y = signatureScrollY;
+  signatureScrollY = null;
+  draftPad.stop();
+  document.body.classList.remove("signature-open");
+  document.body.style.removeProperty("--signature-scroll-top");
+  window.scrollTo(0, y);
+}
 function copySignature(source, target) {
   const context = target.getContext("2d");
   context.clearRect(0, 0, target.clientWidth, target.clientHeight);
@@ -639,6 +709,7 @@ document.querySelectorAll(".signature-trigger").forEach(button => {
       field("inspectionForm").setAttribute("inert", "");
       field("cancelSignature").focus();
     }
+    lockSignatureScroll();
     draftPad.resize();
     copySignature(activeSignature, signatureDraft);
     signatureHistory.length = 0;
@@ -659,12 +730,14 @@ function closeSignatureDialog() {
     signatureDialog.removeAttribute("open");
     signatureDialog.classList.remove("signature-fallback");
     field("inspectionForm").removeAttribute("inert");
-    document.querySelector('[data-signature="' + activeSignature.id + '"]').focus();
+    document.querySelector('[data-signature="' + activeSignature.id + '"]').focus({preventScroll:true});
   } else {
     signatureDialog.close();
   }
+  unlockSignatureScroll();
 }
 field("cancelSignature").addEventListener("click", closeSignatureDialog);
+signatureDialog.addEventListener("close", unlockSignatureScroll);
 signatureDialog.addEventListener("keydown", event => {
   if (event.key === "Escape" && signatureDialog.classList.contains("signature-fallback")) closeSignatureDialog();
 });
@@ -725,8 +798,13 @@ const pdfReady = field("pdfReady");
 const pdfDownloadReady = field("pdfDownloadReady");
 const needsPrintTap = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const embeddedBrowser = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+field("embeddedBrowserNotice").hidden = !(needsPrintTap && embeddedBrowser);
 let pendingPrint;
 let preparedPdfUrl;
+let preparedPdfFile;
+let preparedPdfImages = [];
+const pdfPreviewUrls = [];
 let pdfRevision = 0;
 const attachmentUrls = [];
 function resetPreparedPdf() {
@@ -736,8 +814,57 @@ function resetPreparedPdf() {
   pdfDownloadReady.hidden = true;
   if (preparedPdfUrl) URL.revokeObjectURL(preparedPdfUrl);
   preparedPdfUrl = undefined;
+  preparedPdfFile = undefined;
+  preparedPdfImages = [];
   field("downloadPdf").removeAttribute("href");
-  field("viewPdf").removeAttribute("href");
+  field("pdfPreview").open = false;
+  field("pdfPreviewSheets").replaceChildren();
+  pdfPreviewUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
+}
+function canSharePdf(file) {
+  return Boolean(file && typeof navigator.share === "function"
+    && (typeof navigator.canShare !== "function" || navigator.canShare({files:[file]})));
+}
+field("sharePdf").addEventListener("click", async () => {
+  if (!preparedPdfFile) return;
+  try {
+    await navigator.share({files:[preparedPdfFile]});
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    field("pdfSaveStatus").textContent = embeddedBrowser
+      ? "這個 App 無法叫出檔案分享。請改用 Safari 網址開啟後再儲存。"
+      : "無法使用系統分享，請點「下載 PDF」。";
+  }
+});
+field("pdfPreview").addEventListener("toggle", () => {
+  if (!field("pdfPreview").open || pdfPreviewUrls.length) return;
+  preparedPdfImages.forEach((page, index) => {
+    const preview = document.createElement("img");
+    const url = URL.createObjectURL(new Blob([page.bytes], {type:"image/jpeg"}));
+    pdfPreviewUrls.push(url);
+    preview.src = url;
+    preview.alt = "PDF 第 " + (index + 1) + " 頁";
+    preview.loading = "lazy";
+    field("pdfPreviewSheets").append(preview);
+  });
+});
+function showPreparedPdf(images, name) {
+  const pdf = makeA4Pdf(images);
+  preparedPdfImages = images;
+  preparedPdfFile = typeof File === "function" ? new File([pdf], name, {type:"application/pdf"}) : undefined;
+  const shareAvailable = canSharePdf(preparedPdfFile);
+  field("sharePdf").hidden = !shareAvailable;
+  const download = field("downloadPdf");
+  download.hidden = embeddedBrowser;
+  if (!embeddedBrowser) {
+    preparedPdfUrl = URL.createObjectURL(pdf);
+    download.href = preparedPdfUrl;
+    download.download = name;
+  }
+  field("pdfSaveStatus").textContent = shareAvailable
+    ? "請在系統分享選單選「儲存到檔案」。"
+    : embeddedBrowser ? "可在本頁預覽。要儲存 PDF，請改用 Safari 開啟表單。" : "";
+  pdfDownloadReady.hidden = false;
 }
 function releaseAttachmentUrls() {
   attachmentUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
@@ -1145,11 +1272,7 @@ async function printFixedPdf(revision) {
       for (const page of pages) images.push(await renderInspectionPdfPage(page));
       if (revision !== pdfRevision) return;
       const name = location.replace(/[\\/:*?"<>|]/g, "_") || "工程自檢表";
-      preparedPdfUrl = URL.createObjectURL(makeA4Pdf(images));
-      field("downloadPdf").href = preparedPdfUrl;
-      field("downloadPdf").download = name + ".pdf";
-      field("viewPdf").href = preparedPdfUrl;
-      pdfDownloadReady.hidden = false;
+      showPreparedPdf(images, name + ".pdf");
     } finally {
       fixedPdfPage.hidden = true;
       remaining.hidden = true;
