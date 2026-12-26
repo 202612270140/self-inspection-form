@@ -155,7 +155,7 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
         <label class="field" id="otherWorkTitleField" hidden><span>自訂自檢表類型</span><input id="otherWorkTitle" placeholder="輸入自檢表類型" disabled></label>
         <div class="grid two">
           <div>
-            <label class="field"><span>結構部位</span><input id="part" value="B-AU-15" list="partOptions" required><datalist id="partOptions"><option value="預鑄人孔"></datalist></label>
+            <label class="field"><span>結構部位</span><input id="part" value="B-AU-15" list="partOptions" required><datalist id="partOptions"><option value="資源區預鑄人孔"></datalist></label>
             <label class="toggle no-print"><input type="checkbox" id="upper" checked>英文自動轉大寫</label>
           </div>
           <div>
@@ -165,8 +165,8 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
         </div>
         <label class="field"><span>里程</span><input id="chainage" value="0K+142.6-122.6" required></label>
         <div class="grid two">
-          <label class="field"><span>構造物類型</span><select id="structure"><option>箱涵</option><option>路側溝支線</option></select></label>
-          <label class="field"><span>構件</span><select id="component"><option>底版；牆身</option><option>牆身</option><option selected>頂版</option><option>牆身；頂版</option></select></label>
+          <label class="field"><span>構造物類型</span><select id="structure"><option>箱涵</option><option>路側溝支線</option><option value="none">無</option></select></label>
+          <label class="field"><span>構件</span><select id="component"><option>底版；牆身</option><option>牆身</option><option selected>頂版</option><option>牆身；頂版</option><option value="none">無</option></select></label>
         </div>
         <details id="stages" class="no-print">
           <summary>施工階段（可複選）<strong id="stageLabel"></strong></summary>
@@ -239,11 +239,11 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
         <button class="text-button" type="button" id="openPrint">PDF 已準備好，點此開啟列印</button>
       </div>
       <div id="pdfDownloadReady" class="no-print" hidden>
-        <button id="sharePdf" type="button" class="text-button" hidden>分享／儲存 PDF</button>
-        <a id="downloadPdf" class="text-button" hidden>下載 PDF</a>
+        <button id="sharePdf" type="button" class="text-button" hidden>儲存PDF</button>
+        <a id="downloadPdf" class="text-button" hidden>儲存PDF</a>
         <p id="pdfSaveStatus" role="status"></p>
         <details id="pdfPreview">
-          <summary>預覽 PDF</summary>
+          <summary>預覽PDF</summary>
           <div id="pdfPreviewSheets"></div>
         </details>
       </div>
@@ -532,6 +532,7 @@ function renderChecklist(entries) {
 }
 
 const field = id => document.getElementById(id);
+const manholePartName = "資源區預鑄人孔";
 const road = field("roadCode");
 const stages = [...document.querySelectorAll("#stages input")];
 function inspectionTypeName() {
@@ -577,12 +578,15 @@ function updateTitle(event) {
   const stage = choices.length ? "施工" + choices.join("、") : "";
   field("stageLabel").textContent = stage || "請選擇";
   if (isManholeForm()) {
-    field("titlePreview").textContent = "資源區預鑄人孔模板" + (stage ? "-" + stage.replace(/、/g, "") : "");
+    field("titlePreview").textContent = manholePartName + "模板" + (stage ? "-" + stage.replace(/、/g, "") : "");
     return;
   }
   const location = [name, km.value.trim()].filter(Boolean).join(" ");
+  const structure = field("structure").value;
+  const component = field("component").value;
   field("titlePreview").textContent = part.value.trim() + (location ? "(" + location + ")" : "")
-    + "【" + field("structure").value + "】[" + field("component").value + "]"
+    + (structure && structure !== "none" ? "【" + structure + "】" : "")
+    + (component && component !== "none" ? "[" + component + "]" : "")
     + inspectionTypeName() + (stage ? "-" + stage : "");
 }
 for (const type of ["input", "change", "compositionend"]) {
@@ -831,9 +835,13 @@ field("sharePdf").addEventListener("click", async () => {
     await navigator.share({files:[preparedPdfFile]});
   } catch (error) {
     if (error.name === "AbortError") return;
+    if (!embeddedBrowser) {
+      field("sharePdf").hidden = true;
+      field("downloadPdf").hidden = false;
+    }
     field("pdfSaveStatus").textContent = embeddedBrowser
       ? "這個 App 無法叫出檔案分享。請改用 Safari 網址開啟後再儲存。"
-      : "無法使用系統分享，請點「下載 PDF」。";
+      : "無法使用系統分享，請再點一次「儲存PDF」。";
   }
 });
 field("pdfPreview").addEventListener("toggle", () => {
@@ -855,7 +863,7 @@ function showPreparedPdf(images, name) {
   const shareAvailable = canSharePdf(preparedPdfFile);
   field("sharePdf").hidden = !shareAvailable;
   const download = field("downloadPdf");
-  download.hidden = embeddedBrowser;
+  download.hidden = embeddedBrowser || shareAvailable;
   if (!embeddedBrowser) {
     preparedPdfUrl = URL.createObjectURL(pdf);
     download.href = preparedPdfUrl;
@@ -1019,7 +1027,7 @@ const formworkTopAfterInspection = {
 const manholeAfterInspection = {
   ...formworkAfterInspection,
   manhole: true,
-  fields: {...sampleInspection, part: "預鑄人孔", roadCode: "", chainage: "", inspectionNumber: "C2-PI-CD", contractor: "奇鴻"},
+  fields: {...sampleInspection, part: manholePartName, roadCode: "", chainage: "", inspectionNumber: "C2-PI-CD", contractor: "奇鴻"},
   category: "共同管道工程",
   notes: {
     14: "無爆模、無漏漿",
@@ -1049,7 +1057,8 @@ const manholeBeforeInspection = {
   signatureTop: 1370
 };
 function isManholeForm() {
-  return field("workTitle").value.trim() === "模板" && field("part").value.trim() === "預鑄人孔";
+  return field("workTitle").value.trim() === "模板"
+    && field("part").value.trim() === manholePartName;
 }
 let currentChecklist;
 
@@ -1067,13 +1076,19 @@ function applyInspectionProfile(force = false) {
     renderChecklist(entries);
     currentChecklist = entries;
   }
+  const keepCurrentProfile = component.value === "none" && showingSample && !showingSample.manhole
+    && (isFormwork ? showingSample.formwork : category === "鋼線網" && !showingSample.formwork);
   const profile = isManholeForm()
     ? (showingSample?.manhole && !stages[2].checked ? manholeBeforeInspection : manholeAfterInspection)
+    : keepCurrentProfile ? showingSample
     : isFormwork && component.value === "頂版" ? formworkTopAfterInspection
     : isFormwork && component.value === "牆身" ? formworkAfterInspection
     : isFormwork && component.value === "牆身；頂版" ? formworkInspection
     : category === "鋼線網" ? inspectionProfiles[component.value] : undefined;
-  if (!force && !checklistChanged && showingSample === profile) return;
+  if (!force && !checklistChanged && showingSample === profile) {
+    updateTitle();
+    return;
+  }
   const changingManholeStage = !force && showingSample?.manhole && profile?.manhole;
   showingSample = profile;
   const useSample = Boolean(profile);
@@ -1090,7 +1105,7 @@ function applyInspectionProfile(force = false) {
     input.checked = profile?.formworkAfter ? index === 2 : profile?.formwork ? index < 2 : useSample || index === 0;
   });
   if (useSample) {
-    field("structure").value = "箱涵";
+    if (field("structure").value !== "none") field("structure").value = "箱涵";
     stages.forEach((stage, index) => { stage.checked = profile.formworkAfter ? index === 2 : !profile.formwork || index < 2; });
   }
   for (const item of checklist.querySelectorAll(".check-item")) {
