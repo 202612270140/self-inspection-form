@@ -197,8 +197,10 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
         <label class="field"><span>里程</span><input id="chainage" value="0K+142.6-122.6" required></label>
         <div class="grid two">
           <label class="field"><span>構造物類型</span><select id="structure"><option>箱涵</option><option>路側溝支線</option><option value="none">無</option></select></label>
-          <label class="field"><span>構件</span><select id="component"><option>底版；牆身</option><option>牆身</option><option selected>頂版</option><option>牆身；頂版</option><option>頂版；牆身</option><option>人孔</option><option>開挖</option><option>PC</option><option>管段</option><option>配管</option><option>預鑄人孔埋設</option><option>工作井</option><option>100管</option><option>200管</option><option>300管</option><option>800管</option><option value="none">無</option></select></label>
+          <label class="field" id="componentField"><span>構件</span><select id="component"><option>底版；牆身</option><option>牆身</option><option selected>頂版</option><option>牆身；頂版</option><option>頂版；牆身</option><option>人孔</option><option>開挖</option><option>PC</option><option>管段</option><option>配管</option><option>預鑄人孔埋設</option><option>工作井</option><option>100管</option><option>200管</option><option>300管</option><option>800管</option><option value="none">無</option></select></label>
+          <label class="field" id="backfillComponentField" hidden><span>構件</span><select id="backfillComponent" disabled><option>用戶管</option><option value="other">其他(手動輸入)</option><option value="none" selected>無</option></select></label>
         </div>
+        <label class="field" id="backfillOtherComponentField" hidden><span>其他構件名稱</span><input id="backfillOtherComponent" type="text" disabled></label>
         <label class="field" id="backfillLayersField" hidden><span>層數</span><input id="backfillLayers" type="text" placeholder="例如 7 或 7~9" disabled></label>
         <details id="stages" class="no-print">
           <summary>施工階段（可複選）<strong id="stageLabel"></strong></summary>
@@ -592,7 +594,7 @@ const road = field("roadCode");
 const stages = [...document.querySelectorAll("#stages input")];
 const clsmSurveyPipes = ["100管", "200管", "300管", "800管"];
 const generalStructureOptions = [...field("structure").options];
-const backfillStructureOptions = ["箱涵", "側溝", "污水", "共同管道", "用戶管"].map(label => new Option(label));
+const backfillStructureOptions = ["箱涵", "側溝", "污水", "共同管道"].map(label => new Option(label));
 function inspectionTypeName() {
   return field("workTitle").value === "other"
     ? field("otherWorkTitle").value.trim()
@@ -607,7 +609,17 @@ function updateOtherInspectionType() {
   const isBackfill = field("workTitle").value === "構造物回填";
   field("backfillLayersField").hidden = !isBackfill;
   field("backfillLayers").disabled = !isBackfill;
+  field("componentField").hidden = isBackfill;
+  field("component").disabled = isBackfill;
+  field("backfillComponentField").hidden = !isBackfill;
+  field("backfillComponent").disabled = !isBackfill;
+  updateOtherBackfillComponent();
   updateStructureOptions(field("workTitle").value);
+}
+function updateOtherBackfillComponent() {
+  const manual = field("workTitle").value === "構造物回填" && field("backfillComponent").value === "other";
+  field("backfillOtherComponentField").hidden = !manual;
+  field("backfillOtherComponent").disabled = !manual;
 }
 function updateStructureOptions(workTitle, selected = field("structure").value) {
   const structure = field("structure");
@@ -616,7 +628,7 @@ function updateStructureOptions(workTitle, selected = field("structure").value) 
   if (structure.options[0] !== options[0]) structure.replaceChildren(...options);
   if (backfill && selected === "路側溝支線") selected = "側溝";
   if (!backfill && selected === "側溝") selected = "路側溝支線";
-  structure.value = options.some(option => option.value === selected) ? selected : options[0].value;
+  structure.value = options.some(option => option.value === selected) || (backfill && !selected) ? selected : options[0].value;
 }
 
 function setNormalizedInput(input, value, caretLimit = value.length) {
@@ -661,11 +673,15 @@ function updateTitle(event) {
     const roadLabel = name && (name.endsWith("道路") ? name : name + "道路");
     const layers = field("backfillLayers").value.trim().replace(/^第\s*|\s*層$/g, "");
     const layerLabel = layers ? "第" + layers + "層" : "";
+    const selectedComponent = field("backfillComponent").value;
+    const component = selectedComponent === "other" ? field("backfillOtherComponent").value.trim()
+      : selectedComponent === "none" ? "" : selectedComponent;
+    const backfillName = component + "構造物回填";
     const sewer = selectedStructure === "污水";
     const locationName = [(sewer ? "" : prefix) + location + (chainage ? "(" + chainage + ")" : ""), roadLabel ? "(" + roadLabel + ")" : ""]
       .filter(Boolean).join(after ? "" : " ");
-    const outputName = sewer ? locationName.replace(/污水$/, "") + "污水構造物回填" + layerLabel
-      : locationName + "【構造物回填" + (layerLabel ? "；" + layerLabel : "") + "】";
+    const outputName = sewer ? locationName.replace(/污水$/, "") + "污水" + backfillName + layerLabel
+      : locationName + "【" + backfillName + (layerLabel ? "；" + layerLabel : "") + "】";
     field("titlePreview").textContent = outputName + (after ? "施工後" : "");
     return;
   }
@@ -1636,6 +1652,7 @@ field("workTitle").addEventListener("change", () => {
   if (field("workTitle").value === "other") field("otherWorkTitle").focus();
 });
 field("otherWorkTitle").addEventListener("input", () => field("otherWorkTitle").setCustomValidity(""));
+field("backfillComponent").addEventListener("change", updateOtherBackfillComponent);
 for (const event of ["input", "change", "compositionend"]) {
   field("backfillLayers").addEventListener(event, refreshBackfillBeforeDefaults);
 }
@@ -2044,7 +2061,7 @@ field("formStartupNotice").hidden = true;
 const draftFieldIds = [
   "workTitle", "otherWorkTitle", "part", "roadCode", "chainage", "structure", "component",
   "manualName", "inspectionNumber", "inspectionDate", "workCategory", "otherWorkCategory", "contractor", "concreteLocation",
-  "backfillLayers"
+  "backfillLayers", "backfillComponent", "backfillOtherComponent"
 ];
 const draftToggleIds = ["upper", "addM", "manualMode"];
 const draftSignatureIds = ["signInspector", "signLead"];
@@ -2133,7 +2150,7 @@ async function restoreInspectionDraft(draft, files) {
     if (!Number.isInteger(index) || !files[index]) throw new Error("invalid attachment");
     return files[index];
   }
-  const fields = {concreteLocation:"", backfillLayers:"", ...draft.fields};
+  const fields = {concreteLocation:"", backfillLayers:"", backfillComponent:"none", backfillOtherComponent:"", ...draft.fields};
   const entries = inspectionChecklistForType(fields.workTitle);
   if (!draftFieldIds.every(id => typeof fields[id] === "string")
     || !draftToggleIds.every(id => typeof draft.toggles[id] === "boolean")
@@ -2164,6 +2181,10 @@ async function restoreInspectionDraft(draft, files) {
       await waitForImage(image);
       return image;
     }));
+    if (fields.workTitle === "構造物回填" && fields.structure === "用戶管") {
+      fields.structure = "";
+      fields.backfillComponent = "用戶管";
+    }
     updateStructureOptions(fields.workTitle, fields.structure);
     fields.structure = field("structure").value;
     for (const id of draftFieldIds) field(id).value = fields[id];
