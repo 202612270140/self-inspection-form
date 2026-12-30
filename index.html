@@ -14,6 +14,8 @@
 .toggle{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:#155470;cursor:pointer}
 .toggle input{width:19px;height:19px;accent-color:#087da2}
 .grid .toggle{margin:-10px 0 8px}
+.part-conversions{display:flex;flex-wrap:wrap;column-gap:16px;margin:-10px 0 8px}
+.grid .part-conversions .toggle{margin:0}
 #stages,#workflow{border:1px solid #cdd9e2;border-radius:9px;margin-bottom:14px;padding:0 11px}
 #stages summary,#workflow summary{cursor:pointer;padding:12px 0;font-size:14px}
 #stageLabel,#workflowLabel{display:inline-block;color:#087da2;margin-left:6px}
@@ -110,9 +112,6 @@
 }
 .fixed-photo-signatures{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-bottom:4mm}
 .fixed-photo-signatures .pdf-signature{position:static;width:auto}
-.manhole-form label:has(#upper,#roadCode,#addM,#chainage,#structure,#component){display:none}
-.manhole-form .grid.two:has(#part){grid-template-columns:1fr}
-.manhole-form .grid.two:has(#structure){display:none}
 .startup-notice{padding:12px;background:#fff4d9;border:1px solid #ddc47f;border-radius:8px;color:#59431c}
 #signatureDialog:not([open]){display:none}
 #signatureDialog.signature-fallback{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;z-index:10;box-shadow:0 0 0 100vmax #19324a99;background:white}
@@ -202,7 +201,11 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
         <div class="grid two">
           <div>
             <label class="field"><span>結構部位</span><input id="part" value="B-AU-15" list="partOptions" required><datalist id="partOptions"><option value="資源區預鑄人孔"></datalist></label>
-            <label class="toggle no-print"><input type="checkbox" id="upper" checked>英文自動轉大寫</label>
+            <div class="part-conversions no-print">
+              <label class="toggle no-print"><input type="checkbox" id="upper" checked>英文自動轉大寫</label>
+              <label class="toggle"><input type="checkbox" id="convertBBa">BBa</label>
+              <label class="toggle"><input type="checkbox" id="convertBBb">BBb</label>
+            </div>
           </div>
           <div>
             <label class="field"><span>道路名稱</span><input id="roadCode" value="8-68-10M" required></label>
@@ -800,13 +803,14 @@ surveyStructures.push(formOther());
 const formFallback = formOptions(generalComponents.map(option => option.text));
 function updateFormInputs() {
   for (const [key, id] of [["structure","formStructure"],["component","formComponent"]]) {
-    const visible = [waterType, mhType, jackType, shaftType, directType, "模板", "混凝土", "鋼線網", "鋼筋", "測量"].includes(field("workTitle").value) && field(key).value === "other";
+    const visible = ((key === "structure" && field("workTitle").value === "構造物回填") || [waterType, mhType, jackType, shaftType, directType, "模板", "混凝土", "鋼線網", "鋼筋", "測量"].includes(field("workTitle").value)) && field(key).value === "other";
     field(id + "Field").hidden = field(id).disabled = !visible;
   }
 }
 const siteComponents = [new Option("無", "none"), new Option("清除及掘除")];
 const roadComponents = [...siteComponents, new Option("路堤頂75cm外"), new Option("路堤頂75cm內")];
 function updateComponentOptions(type, selected = field("component").value) {
+  if (type === "構造物回填") updateBackfillComponents();
   const component = field("component");
   const options = type === waterType ? waterComponents
     : singleStageType(type) ? shaftComponents
@@ -833,7 +837,17 @@ function updateComponentOptions(type, selected = field("component").value) {
   else component.value = options.some(option => option.value === selected) ? selected : "none";
 }
 const generalStructureOptions = [...field("structure").options];
-const backfillStructureOptions = ["箱涵", "側溝", "污水", "共同管道"].map(label => new Option(label));
+const backfillStructureOptions = ["箱涵", "側溝", "路側溝支線", "共同管道", "污水", "自來水"].map(label => new Option(label));
+backfillStructureOptions.push(formOther());
+const originalBackfillComponents = [...field("backfillComponent").options];
+function updateBackfillComponents() {
+  const select = field("backfillComponent");
+  const value = select.value;
+  const limited = ["箱涵", "側溝", "路側溝支線", "自來水"].includes(field("structure").value);
+  select.replaceChildren(...(limited ? [new Option("無", "none"), formOther()] : originalBackfillComponents));
+  select.value = !limited && [...select.options].some(option => option.value === value) ? value : "none";
+  updateOtherBackfillComponent();
+}
 function inspectionTypeName() {
   return field("workTitle").value === "other"
     ? field("otherWorkTitle").value.trim()
@@ -868,9 +882,9 @@ function updateStructureOptions(workTitle, selected = field("structure").value) 
   const backfill = workTitle === "構造物回填";
   const options = workTitle === waterType ? waterStructures : workTitle === mhType ? mhStructures : singleStageType(workTitle) ? shaftStructures : workTitle === directType ? directStructures : workTitle === "測量" ? surveyStructures : workTitle === "鋼筋" ? rebarStructures : workTitle === "鋼線網" ? meshStructures : workTitle === "混凝土" ? concreteStructures : workTitle === "模板" ? formStructures : workTitle === "CLSM" ? clsmStructures : workTitle === ductType ? ductStructures : workTitle === embankmentType ? embankmentStructures : backfill ? backfillStructureOptions : generalStructureOptions;
   if (structure.options[0] !== options[0]) structure.replaceChildren(...options);
-  if (backfill && selected === "路側溝支線") selected = "側溝";
+
   if (!backfill && selected === "側溝") selected = "路側溝支線";
-  structure.value = options.some(option => option.value === selected) || (backfill && !selected) ? selected : options[0].value;
+  structure.value = options.some(option => option.value === selected) ? selected : options[0].value;
   updateComponentOptions(workTitle);
   updatePipeTypes(workTitle, structure.value, field("component").value);
 }
@@ -891,7 +905,10 @@ function updateTitle(event) {
   if (event?.isComposing || field("automaticName").disabled) return;
   const part = field("part");
   const km = field("chainage");
-  if (!isManholeForm() && field("upper").checked) setNormalizedInput(part, part.value.toUpperCase());
+  let partText = !isManholeForm() && field("upper").checked ? part.value.toUpperCase() : part.value;
+  if (field("convertBBa").checked) partText = partText.replace(/bba/gi, "BBa");
+  if (field("convertBBb").checked) partText = partText.replace(/bbb/gi, "BBb");
+  setNormalizedInput(part, partText);
   if (![embankmentType, "CLSM"].includes(field("workTitle").value)) setNormalizedInput(km, km.value.replace(/k/g, "K"));
   const addM = field("addM");
   const isBackfill = field("workTitle").value === "構造物回填";
@@ -961,10 +978,10 @@ function updateTitle(event) {
   }
   if (isBackfill) {
     const after = isAfterStageOnly();
-    const selectedStructure = field("structure").value;
+    const selectedStructure = field("structure").value === "other" ? field("formStructure").value.trim() : field("structure").value;
     const structure = selectedStructure === "共同管道" ? "共同管道工程" : selectedStructure;
     const location = part.value.trim();
-    const prefix = structure !== "none" && !location.startsWith(structure) ? structure : "";
+    const prefix = structure !== "none" && !(structure === "側溝" && location.endsWith("側溝")) && !location.startsWith(structure) ? structure : "";
     const chainage = km.value.trim();
     const roadLabel = name && (name.endsWith("道路") ? name : name + "道路");
     const layers = field("backfillLayers").value.trim().replace(/^第\s*|\s*層$/g, "");
@@ -1009,6 +1026,11 @@ function inspectionLocationName(roadName = field("roadCode").value.trim(), surve
   }
   const structure = field("formStructure").disabled ? field("structure").value : field("formStructure").value.trim();
   const component = field("formComponent").disabled ? field("component").value : field("formComponent").value.trim();
+  if (isCulvertManholeOption() && showingSample === culvertManholeBeforeInspection && part === showingSample.fields.part
+      && field("chainage").value.trim() === showingSample.fields.chainage) {
+    const stations = showingSample.fields.chainage.split("、");
+    return part.split("、").map((id,i) => id + "(" + [roadName, stations[i]].filter(Boolean).join(" ") + ")【箱涵】[" + component + "]").join("、");
+  }
   return part + roadAndChainage
     + (structure && structure !== "none" ? "【" + structure + "】" : "")
     + (component && component !== "none" ? "[" + component + "]" : "");
@@ -1239,6 +1261,9 @@ function updateNameMode() {
   manualName.setCustomValidity("");
 }
 manualMode.addEventListener("change", () => {
+  const preview = field("titlePreview").textContent;
+  if (manualMode.checked && !manualName.value.trim()) manualName.value = preview;
+  if (!manualMode.checked && manualName.value === preview) manualName.value = "";
   updateNameMode();
   if (manualMode.checked) manualName.focus();
 });
@@ -1475,6 +1500,30 @@ const formworkBottomAfterInspection = {
     14: "無",
     15: "箱涵底版拆模時間：3天\n(版（淨跨＜6m）：3天)"
   }
+};
+// M-AN-411、M-AN-322B 模板施工前、中，依原稿保留第8項的 322b 寫法。
+const culvertManholeBeforeInspection = {
+  ...formworkInspection,
+  category: "other",
+  fields: {...sampleInspection, part: "M-AN-411、M-AN-322B", roadCode: "5-10-20M", chainage: "0K+690、0K+719",
+    otherWorkCategory: "排水側溝工程、排水箱涵工程", contractor: "順厚倡、上宸"},
+  notApplicable: [8,9,13,14,15],
+  notApplicableNotes: {8:"無此項。",9:"無此項。",13:"無此項。",14:"無此項。",15:"無此項。"},
+  notes: {
+    2: "1301/DR、0111/OT-DR",
+    3: "清水模版、鋼模",
+    6: "已檢測，詳測量工程抽查紀錄表(歸檔編號：C2-H-05-開發類-園區開發-測量-0254)",
+    7: "M-AN-411[頂版；牆身]\n長1.55m X 寬1.55m X 牆厚0.25m X 頂版厚0.21m\n\nM-AN-322b[頂版；牆身]\n長1.55m X 寬1.55m X 牆厚0.255m X 頂版厚0.21m",
+    10: "密合不漏漿。",
+    11: "開口尺寸：0.75m\nRCP接入孔：\nP-AN-477(0K+719)∮850mm\nP-AN-476(0K+719)∮850mm",
+    12: "已清除並沖洗乾淨。"
+  }
+};
+const culvertManholeAfterInspection = {
+  ...formworkAfterInspection,
+  category: "other",
+  fields: {...sampleInspection, part: "M-AU-21", roadCode: "4-4-25M", chainage: "2K+070", otherWorkCategory: "排水箱涵工程"},
+  notes: {14: "無", 15: "箱涵人孔拆模時間：3天\n(不受力柱、牆、墩側模：3天)"}
 };
 const formworkTopAfterInspection = {
   ...formworkAfterInspection,
@@ -1819,7 +1868,17 @@ const afterBackfillInspection = {
   firstRows: [[762,842],[848,926],[932,1011],[1015,1095],[1101,1261],[1267,1387]],
   signatureTop: 1820
 };
+// 南青路合併回填表 C2-PI-RO231，採用其中的既有側溝第1層。
+const ditchBackfillInspection = {
+  ...culvertBackfillInspection,
+  optionalRoadLocation: true,
+  fields: {...culvertBackfillInspection.fields, part: "南青路TD03、EF03~40K+620銜接既有側溝", roadCode: "", chainage: ""},
+  layers: "1",
+  workflowStages: [0, 1],
+  backgroundStages: [1]
+};
 const backfillProfiles = {
+  "側溝": ditchBackfillInspection,
   "箱涵": culvertBackfillInspection,
   "污水": sewerBackfillInspection,
   "共同管道": utilityBackfillInspection
@@ -2388,6 +2447,10 @@ function manualManholeComponent() {
   const name = field("formComponent").value.trim();
   return !field("formComponent").disabled && name ? "[" + name + "]" : "";
 }
+function isCulvertManholeOption() {
+  return field("workTitle").value === "模板" && field("structure").value === "箱涵"
+    && field("component").value.includes("人孔");
+}
 function isManholeForm() {
   return ["模板", "混凝土", "鋼筋"].includes(field("workTitle").value)
     && field("structure").value === manholePartName;
@@ -2447,7 +2510,7 @@ function applyInspectionProfile(force = false, savedProfile) {
   if (!restoringDraft && isFormwork && !wasFormwork && field("structure").value === "箱涵") component.value = "牆身；頂版";
   updateFormInputs();
   const entries = inspectionChecklistForType(category);
-  const bottomForm = isFormwork && component.value === "底版" && !isManholeForm();
+  const stageDependentForm = isFormwork && (component.value === "底版" || isCulvertManholeOption()) && !isManholeForm();
   const checklistChanged = entries !== currentChecklist;
   if (checklistChanged) {
     renderChecklist(entries);
@@ -2455,7 +2518,7 @@ function applyInspectionProfile(force = false, savedProfile) {
   }
   const keepCurrentProfile = component.value === "none" && showingSample && !showingSample.embankment && showingSample !== formworkBottomAfterInspection && !showingSample.manhole && !showingSample.concrete && !showingSample.survey && !showingSample.backfill
     && (isFormwork ? showingSample.formwork : category === "鋼線網" && !showingSample.formwork);
-  const concreteBeforeAndDuring = stages[0].checked && stages[1].checked && !stages[2].checked;
+  const beforeAndDuringOnly = stages[0].checked && stages[1].checked && !stages[2].checked;
   const surveyKind = isSurvey ? surveyLocationKind() : "";
   const culvertSurveyMatches = isSurvey && field("structure").value === "箱涵" &&
     ((component.value === "PC" && workCategory.value === "排水工程")
@@ -2477,11 +2540,12 @@ function applyInspectionProfile(force = false, savedProfile) {
       : culvertSurveyMatches ? culvertSurveyInspection : undefined)
     : isConcrete ? (useConcreteManhole && stages[2].checked ? manholeConcreteAfterInspection
       : !useConcreteManhole && isAfterStageOnly() ? generalConcreteAfterInspection
-      : concreteBeforeAndDuring ? (useConcreteManhole ? manholeConcreteBeforeInspection : generalConcreteBeforeInspection) : undefined)
+      : beforeAndDuringOnly ? (useConcreteManhole ? manholeConcreteBeforeInspection : generalConcreteBeforeInspection) : undefined)
     : isManholeForm() ? (category === "鋼筋" ? manholeRebarInspection
       : showingSample?.formwork && showingSample.manhole && !stages[2].checked ? manholeBeforeInspection : manholeAfterInspection)
     : category === "鋼筋" ? generalRebarInspection
-    : bottomForm ? (isAfterStageOnly() && field("structure").value === "箱涵" ? formworkBottomAfterInspection : undefined)
+    : isCulvertManholeOption() ? (isAfterStageOnly() ? culvertManholeAfterInspection : beforeAndDuringOnly ? culvertManholeBeforeInspection : undefined)
+    : stageDependentForm ? (isAfterStageOnly() && field("structure").value === "箱涵" ? formworkBottomAfterInspection : undefined)
     : isFormwork && field("structure").value !== "箱涵" ? undefined
     : keepCurrentProfile ? showingSample
     : isFormwork && component.value === "頂版" ? formworkTopAfterInspection
@@ -2522,7 +2586,8 @@ function applyInspectionProfile(force = false, savedProfile) {
   if (!force && !checklistChanged && !concreteModeChanged && showingSample === profile) {
     if (direct) checklist.querySelectorAll(".check-item").forEach(item => item.dispatchEvent(new Event("syncDirectNote")));
     if (isBackfill) refreshBackfillBeforeDefaults();
-    if ((isConcrete || bottomForm || embankment) && !profile) {
+    if (profile === ditchBackfillInspection) syncDirectWorkflow();
+    if ((isConcrete || stageDependentForm || embankment) && !profile) {
       [...workflow.querySelectorAll("input")].forEach((input, index) => { input.checked = stages[index].checked; });
       updateWorkflow();
     }
@@ -2533,7 +2598,7 @@ function applyInspectionProfile(force = false, savedProfile) {
     && profile?.formwork && profile.manhole;
   const previousLocationNote = showingSample?.locationNote ?? "";
   const leavingFormManhole = isFormwork && showingSample?.manhole && !isManholeForm();
-  const keepFormFields = (!force && ((isSurvey && !showingSample?.survey) || isBackfill || (bottomForm && !leavingFormManhole) || embankment) && !profile)
+  const keepFormFields = (!force && ((isSurvey && !showingSample?.survey) || isBackfill || (stageDependentForm && !leavingFormManhole) || embankment) && !profile)
     || (keepConcreteFields && (!profile?.generalConcrete || field("roadCode").defaultValue !== ""));
   const keepNonCulvertFields = !force && profile === afterBackfillInspection && field("structure").value !== "箱涵";
   showingSample = profile;
@@ -2549,7 +2614,7 @@ function applyInspectionProfile(force = false, savedProfile) {
     const input = field(id);
     if ((keepFormFields && !profile) || keepNonCulvertFields) continue;
     const edited = input.value !== input.defaultValue;
-    const keepEdit = !force && edited && (((direct || shaft || water) && !checklistChanged) || (embankment && !enteringEmbankment) || isSurvey || isBackfill || bottomForm || (isFormwork && wasFormwork && !profile?.manhole && !leavingFormManhole)
+    const keepEdit = !force && edited && (((direct || shaft || water) && !checklistChanged) || (embankment && !enteringEmbankment) || isSurvey || isBackfill || stageDependentForm || (isFormwork && wasFormwork && !profile?.manhole && !leavingFormManhole)
       || (isConcrete && !useConcreteManhole && !concreteModeChanged && ["part", "roadCode", "chainage"].includes(id) && input.value));
     const fallback = id === "inspectionNumber" ? (water ? "C2-PI-WS" : direct ? "C2-PI-SC" : duct ? "C2-PI-CD" : "C2-PI-DN") : "";
     input.defaultValue = profile?.fields[id] ?? fallback;
@@ -2569,14 +2634,13 @@ function applyInspectionProfile(force = false, savedProfile) {
     }
   }
   if (!changingManholeStage && !keepFormFields && !keepNonCulvertFields) workCategory.value = water ? "自來水管線工程" : direct ? "污水管線工程" : useSample ? (profile.category ?? "排水工程") : "";
-  field("automaticName").classList.toggle("manhole-form", Boolean(profile?.manhole || useConcreteManhole));
   field("concreteLocationField").hidden = !profile?.concrete || !profile.manhole;
   if (!restoringDraft && (!keepConcreteFields || field("concreteLocation").value === previousLocationNote)) {
     field("concreteLocation").value = profile?.locationNote ?? "";
   }
   [...workflow.querySelectorAll("input")].forEach((input, index) => {
-    input.checked = profile?.workflowStages ? profile.workflowStages.includes(index)
-      : (water || shaft || direct || isConcrete || bottomForm || embankment) ? stages[index].checked
+    input.checked = profile === ditchBackfillInspection ? stages[index].checked : profile?.workflowStages ? profile.workflowStages.includes(index)
+      : (water || shaft || direct || isConcrete || stageDependentForm || embankment) ? stages[index].checked
       : profile?.formworkAfter ? index === 2 : profile?.formwork ? index < 2 : useSample || index === 0;
   });
   if (useSample && !water && !shaft && !direct && !embankment && !duct && !clsm) {
@@ -2590,8 +2654,21 @@ function applyInspectionProfile(force = false, savedProfile) {
   updateWorkflow();
   updateTitle();
 }
+function setResourceManholeDefaults() {
+  if (field("structure").value !== manholePartName) return;
+  field("roadCode").value = "";
+  field("chainage").value = "";
+  field("component").value = "none";
+}
+function setDitchDefaults() {
+  if (field("workTitle").value === "構造物回填" && field("structure").value === "側溝") {
+    stages.forEach((stage, index) => { stage.checked = index < 2; });
+  }
+}
 field("workTitle").addEventListener("change", () => {
   updateOtherInspectionType();
+  setResourceManholeDefaults();
+  setDitchDefaults();
   applyInspectionProfile();
   if (field("workTitle").value === "other") field("otherWorkTitle").focus();
 });
@@ -2615,12 +2692,14 @@ field("component").addEventListener("change", () => {
   applyInspectionProfile();
 });
 field("structure").addEventListener("change", () => {
+  setDitchDefaults();
   if (field("workTitle").value === mhType) {
     const stageIndex = field("structure").value === "框蓋" ? 1 : 0;
     stages.forEach((stage,i) => { stage.checked = i === stageIndex; });
     syncDirectWorkflow();
   }
   updateComponentOptions(field("workTitle").value);
+  setResourceManholeDefaults();
   if (field("workTitle").value === waterType && field("component").value === "管段") {
     stages.forEach(stage => { stage.checked = true; });
     syncDirectWorkflow();
@@ -2645,7 +2724,7 @@ field("stages").addEventListener("change", event => {
     return;
   }
   if (category === waterType || category === directType) { syncDirectWorkflow(); updateTitle(); return; }
-  if (!stages.includes(event.target) || !(["混凝土", "測量", "構造物回填", embankmentType].includes(category) || (category === "模板" && (isManholeForm() || field("component").value === "底版")))) return;
+  if (!stages.includes(event.target) || !(["混凝土", "測量", "構造物回填", embankmentType].includes(category) || (category === "模板" && (isManholeForm() || isCulvertManholeOption() || field("component").value === "底版")))) return;
   if (isManholeForm()) {
     const chooseAfter = event.target.checked ? event.target.value === "後" : stages[2].checked;
     stages.forEach((stage, index) => { stage.checked = chooseAfter ? index === 2 : index < 2; });
@@ -2657,9 +2736,10 @@ field("stages").addEventListener("change", event => {
 });
 field("part").addEventListener("change", () => {
   const part = field("part").value;
-  if (["模板", "混凝土", "鋼筋"].includes(field("workTitle").value) && part.trim() === manholePartName) {
+  if (["模板", "混凝土", "鋼筋"].includes(field("workTitle").value) && part.trim() === manholePartName && !isManholeForm()) {
     field("structure").value = manholePartName;
     updateComponentOptions(field("workTitle").value, "none");
+    setResourceManholeDefaults();
   }
   const leavingManhole = (showingSample?.manhole || concreteManholeMode) && !isManholeForm();
   applyInspectionProfile();
@@ -2776,7 +2856,7 @@ async function printFixedPdf(revision) {
   const concreteWorkflowTop = concreteLocationBottom + (showingSample.generalConcrete ? 4 : 5);
   const concreteWorkflowHeight = showingSample.generalConcrete ? 46 : 45;
   const fixedWorkflow = showingSample.workflowStages ? [...workflow.querySelectorAll("input")] : [];
-  const originalWorkflow = fixedWorkflow.every((input, index) => input.checked === showingSample.workflowStages.includes(index));
+  const originalWorkflow = fixedWorkflow.every((input, index) => input.checked === (showingSample.backgroundStages ?? showingSample.workflowStages).includes(index));
   const editedWorkflow = originalWorkflow ? "" : fixedWorkflow.map(input => (input.checked ? "☑" : "□") + input.value).join("　") + "　★ 施工檢驗停留點";
   const surveyLocationBottom = showingSample.surveyLocationBottom;
   const surveyWorkflowTop = surveyLocationBottom + 3;
@@ -3134,7 +3214,7 @@ field("formStartupNotice").hidden = true;
   "manualName", "inspectionNumber", "inspectionDate", "workCategory", "otherWorkCategory", "contractor", "concreteLocation",
   "formStructure", "formComponent", "clsmStructure", "clsmComponent", "siteLayer", "backfillLayers", "backfillComponent", "backfillOtherComponent"
 ];
-const draftToggleIds = ["upper", "addM", "manualMode"];
+const draftToggleIds = ["upper", "addM", "manualMode", "convertBBa", "convertBBb"];
 const draftSignatureIds = ["signInspector", "signLead"];
 const draftProfiles = {
   water100: waterProfiles["100管"], water200: waterProfiles["200管"],
@@ -3182,6 +3262,8 @@ const draftProfiles = {
   formwork: formworkInspection,
   formworkWallAfter: formworkAfterInspection,
   formworkBottomAfter: formworkBottomAfterInspection,
+  culvertManholeBefore: culvertManholeBeforeInspection,
+  culvertManholeAfter: culvertManholeAfterInspection,
   formworkTopAfter: formworkTopAfterInspection,
   manholeAfter: manholeAfterInspection,
   manholeBefore: manholeBeforeInspection,
@@ -3196,6 +3278,7 @@ const draftProfiles = {
   manholeInstallationSurvey: manholeInstallationSurveyInspection,
   workShaftSurvey: workShaftSurveyInspection,
   clsmSurvey: clsmSurveyInspection,
+  ditchBackfill: ditchBackfillInspection,
   culvertBackfill: culvertBackfillInspection,
   utilityBackfill: utilityBackfillInspection,
   sewerBackfill: sewerBackfillInspection,
@@ -3259,6 +3342,7 @@ async function captureInspectionDraft() {
 }
 
 async function restoreInspectionDraft(draft, files) {
+  const toggles = {convertBBa: false, convertBBb: false, ...draft.toggles};
   function fileAt(index) {
     if (!Number.isInteger(index) || !files[index]) throw new Error("invalid attachment");
     return files[index];
@@ -3266,7 +3350,7 @@ async function restoreInspectionDraft(draft, files) {
   const fields = {formStructure:"", formComponent:"", clsmStructure:"", clsmComponent:"", pipeType:"", siteLayer:"8", concreteLocation:"", backfillLayers:"", backfillComponent:"none", backfillOtherComponent:"", ...draft.fields};
   const entries = inspectionChecklistForType(fields.workTitle);
   if (!draftFieldIds.every(id => typeof fields[id] === "string")
-    || !draftToggleIds.every(id => typeof draft.toggles[id] === "boolean")
+    || !draftToggleIds.every(id => typeof toggles[id] === "boolean")
     || !Array.isArray(draft.stages) || !Array.isArray(draft.workflow)
     || draft.checks.length !== entries.length || draft.signatures.length !== draftSignatureIds.length
     || (draft.profile && !Object.prototype.hasOwnProperty.call(draftProfiles, draft.profile))) {
@@ -3297,7 +3381,7 @@ async function restoreInspectionDraft(draft, files) {
       return image;
     }));
     if (fields.workTitle === "構造物回填" && fields.structure === "用戶管") {
-      fields.structure = "";
+      fields.structure = "污水";
       fields.backfillComponent = "用戶管";
     }
     if (fields.workTitle === "鋼線網") {
@@ -3334,7 +3418,7 @@ async function restoreInspectionDraft(draft, files) {
       const structures = rebar ? rebarStructures : concrete ? concreteStructures : formStructures;
       const components = rebar ? rebarComponents : concrete ? concreteComponents : formComponents;
       if (concrete && fields.component === "頂版；牆身") fields.component = "牆身；頂版";
-      if (fields.part.trim() === manholePartName && (rebar || concrete || !("formStructure" in draft.fields)) && fields.structure !== manholePartName) {
+      if (fields.part.trim() === manholePartName && !("formStructure" in draft.fields) && fields.structure !== manholePartName) {
         fields.structure = manholePartName;
         fields.component = "none";
       }
@@ -3349,6 +3433,10 @@ async function restoreInspectionDraft(draft, files) {
     }
     updateStructureOptions(fields.workTitle, fields.structure);
     fields.structure = field("structure").value;
+    if (fields.workTitle === "構造物回填" && ![...field("backfillComponent").options].some(o => o.value === fields.backfillComponent)) {
+      fields.backfillOtherComponent = fields.backfillComponent;
+      fields.backfillComponent = fields.backfillComponent ? "other" : "none";
+    }
     updatePipeTypes(fields.workTitle, fields.structure, fields.component, fields.pipeType);
     fields.pipeType = field("pipeType").value;
     if (fields.workTitle === embankmentType && ![...field("component").options].some(option => option.value === fields.component)) {
@@ -3358,7 +3446,7 @@ async function restoreInspectionDraft(draft, files) {
     if (fields.workTitle === "構造物回填" || fields.workTitle === embankmentType) {
       stages.forEach(input => { input.checked = draft.stages.includes(input.value); });
     }
-    const outsideManhole = fields.part.trim() !== manholePartName;
+    const outsideManhole = fields.structure !== manholePartName;
     const beforeAndDuring = draft.stages.includes("前") && draft.stages.includes("中") && !draft.stages.includes("後");
     const profile = fields.workTitle === embankmentType ? embankmentProfile()
       : fields.workTitle === "CLSM" ? clsmProfile(fields.structure, fields.component)
@@ -3370,7 +3458,7 @@ async function restoreInspectionDraft(draft, files) {
       : undefined;
     applyInspectionProfile(true, profile);
     for (const id of draftFieldIds) field(id).value = fields[id];
-    for (const id of draftToggleIds) field(id).checked = draft.toggles[id];
+    for (const id of draftToggleIds) field(id).checked = toggles[id];
     stages.forEach(input => { input.checked = draft.stages.includes(input.value); });
     workflow.querySelectorAll("input").forEach(input => { input.checked = draft.workflow.includes(input.value); });
     [...checklist.querySelectorAll(".check-item")].forEach((item, index) => {
@@ -3388,6 +3476,10 @@ async function restoreInspectionDraft(draft, files) {
     setRestoredDrawingFiles(drawings);
     for (const [index, id] of draftSignatureIds.entries()) copySignature(signatures[index], field(id));
     updateOtherInspectionType();
+    if (fields.workTitle === "構造物回填") {
+      field("backfillComponent").value = fields.backfillComponent;
+      updateOtherBackfillComponent();
+    }
     updateWorkCategory();
     updateWorkflow();
     field("automaticName").disabled = false;
