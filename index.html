@@ -174,6 +174,9 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
           <button type="button" class="secondary" id="resumeCloudDraft">載入選取的表單</button>
           <button type="button" class="text-button" id="keepCurrentForm">保留目前頁面</button>
         </div>
+        <div class="cloud-actions">
+          <button type="button" class="text-button" style="color:#b42318" id="trashCloudDraft" disabled>刪除雲端草稿</button>
+        </div>
       </div>
     </section>
     <form id="inspectionForm">
@@ -3698,6 +3701,7 @@ async function restoreInspectionDraft(draft, files) {
   const connect = field("connectCloud");
   const switchWorkId = field("disconnectCloud");
   const save = field("saveCloudDraft");
+  const trash = field("trashCloudDraft");
   const resume = field("resumeCloudDraft");
   const keep = field("keepCurrentForm");
   const choice = field("cloudDraftChoice");
@@ -3718,10 +3722,13 @@ async function restoreInspectionDraft(draft, files) {
   list.addEventListener("change",detail);
   async function browse() {
     records = (await cloudRequest("list", {})).drafts;
+    renderRecords();
+    setStatus("工號 " + workId + " 共 " + records.length + " 份自檢表。");
+  }
+  function renderRecords() {
     list.replaceChildren(...records.map(r => new Option(new Date(r.modified).toLocaleString("zh-TW") + " ｜ " + r.recordId.slice(-6) + " ｜ " + r.label,r.recordId)));
     detail();
     choice.hidden = !records.length;
-    setStatus("工號 " + workId + " 共 " + records.length + " 份自檢表。");
   }
   let busy = false;
   const storageKey = "inspection-draft-last-work-id";
@@ -3736,6 +3743,7 @@ async function restoreInspectionDraft(draft, files) {
     historyButton.disabled = busy || !workId;
     copyButton.disabled = busy || !active || !choice.hidden;
     field("blankRecord").disabled = busy;
+    trash.disabled = busy || !workId || choice.hidden || !records.length;
     resume.disabled = busy;
     keep.disabled = busy;
   }
@@ -3807,8 +3815,8 @@ async function restoreInspectionDraft(draft, files) {
     try {
       await action();
     } catch (error) {
-      setStatus(error.code === "invalid_action" ? "請先更新 Apps Script 至 v25。" : error.code === "draft_changed"
-        ? "這份草稿已被更新。請重新查詢歷史自檢表，再載入最新版。"
+      setStatus(error.code === "invalid_action" ? "請先更新並重新部署支援此功能的 Apps Script。" : error.code === "draft_changed"
+        ? "這份草稿已更新或移除，請重新查詢歷史自檢表。"
         : "雲端操作未完成。請確認網路與 Apps Script 的發布設定；目前頁面內容仍保留。");
     } finally {
       busy = false;
@@ -3877,6 +3885,30 @@ async function restoreInspectionDraft(draft, files) {
     if (busy || !choice.hidden) return;
     if (!workId) chooseWorkId(true);
     else syncDraft(saveCurrentDraft, "正在準備草稿…");
+  });
+  trash.addEventListener("click", () => {
+    const item = records[list.selectedIndex];
+    if (busy || !workId || choice.hidden || !item || item.recordId !== list.value) return;
+    const loaded = active?.recordId === item.recordId;
+    const message = [
+      "確定要刪除這份雲端草稿嗎？", "", "工號　" + workId,
+      item.label, "雲端編號　" + item.recordId,
+      "更新時間　" + new Date(item.modified).toLocaleString("zh-TW"), "",
+      "這份草稿及其附件將移至 Google 雲端硬碟垃圾桶。",
+      loaded ? "目前頁面內容會保留，再次儲存會建立新編號。" : "目前填寫的內容不會變更。"
+    ].join("\n");
+    if (!window.confirm(message)) return;
+    syncDraft(async () => {
+      const result = await cloudRequest("trashRecord", {
+        recordId:item.recordId, version:item.modified, confirmed:true
+      });
+      if (result.trashed !== true || result.recordId !== item.recordId) throw new Error("unconfirmed deletion");
+      if (loaded) activate(null);
+      records = records.filter(record => record.recordId !== item.recordId);
+      renderRecords();
+      setStatus("已將雲端草稿移至垃圾桶，剩餘 " + records.length + " 份。" +
+        (loaded ? "目前內容已保留，再次儲存會建立新編號。" : ""));
+    }, "正在將選取的草稿移至垃圾桶…");
   });
   resume.addEventListener("click", () => {
     const previousDraft = records[list.selectedIndex];
