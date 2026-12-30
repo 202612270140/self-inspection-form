@@ -209,6 +209,8 @@ body.signature-open{position:fixed;top:var(--signature-scroll-top,0);left:0;righ
           <label class="field" id="backfillComponentField" hidden><span>構件</span><select id="backfillComponent" disabled><option>用戶管</option><option value="other">其他(手動輸入)</option><option value="none" selected>無</option></select></label>
         </div>
         <label class="field" id="backfillOtherComponentField" hidden><span>其他構件名稱</span><input id="backfillOtherComponent" type="text" disabled></label>
+        <label class="field" id="formStructureField" hidden><span>其他構造物類型</span><input id="formStructure" disabled required></label>
+        <label class="field" id="formComponentField" hidden><span>其他構件名稱</span><input id="formComponent" disabled required></label>
         <label class="field" id="clsmStructureField" hidden><span>其他構造物類型</span><input id="clsmStructure" disabled required></label>
         <label class="field" id="clsmComponentField" hidden><span>其他構件名稱</span><input id="clsmComponent" disabled required></label>
         <label class="field" id="pipeTypeField" hidden><span>管段類型</span><select id="pipeType" disabled required></select></label>
@@ -673,18 +675,87 @@ function updatePipeTypes(type, structure, component, selected = field("pipeType"
 const embankmentType = "基地及路堤填築";
 const embankmentStructures = [new Option("路堤"), new Option("基地")];
 const generalComponents = [...field("component").options];
+const formOther = () => new Option("其他(手動輸入)", "other");
+const formStructures = [new Option("排水箱涵", "箱涵"),
+  ...["路側溝", "集水井", "路側溝支線", manholePartName, "共同管道"].map(name => new Option(name)), formOther()];
+const formOptions = labels => [...labels.map(name => new Option(name, name === "無" ? "none" : name)), formOther()];
+const meshStructures = [new Option("排水箱涵", "箱涵"), new Option("路側溝支線"), formOther()];
+const meshComponents = formOptions(["底版；牆身", "頂版"]);
+meshComponents[1].defaultSelected = true;
+const formComponents = new Map([
+  ["箱涵", formOptions(["底版","牆身；頂版","牆身","頂版","人孔；牆身","人孔；頂版","第一昇層牆身","第二昇層牆身"])],
+  ["路側溝", formOptions(["底版","底版；牆身","第二昇層牆身","牆身","溝蓋板","路緣石"])],
+  ["集水井", formOptions(["底版","牆身","頂版","牆身；頂版","溝蓋板","路緣石"])],
+  ["路側溝支線", formOptions(["底版","底版；牆身","牆身","第二昇層牆身","溝蓋板","路緣石"])],
+  [manholePartName, formOptions(["無"])]
+]);
+const concreteComponents = new Map([
+  ["箱涵", formOptions(["PC","底版","牆身；頂版","人孔"])],
+  ["路側溝", formOptions(["PC","底版","底版；牆身","第二昇層牆身","牆身","溝蓋板","路緣石"])],
+  ["集水井", formOptions(["PC","底版","牆身","頂版","牆身；頂版","溝蓋板","路緣石"])],
+  ["路側溝支線", formOptions(["PC","底版","底版；牆身","牆身","第二昇層牆身","溝蓋板","路緣石"])],
+  ["排水管涵", formOptions(["PC","無"])],
+  ["資源區預鑄人孔", formOptions(["無"])],
+  ["共同管道", formOptions(["管底","配管"])],
+  ["污水明挖", formOptions(["明挖管線","用戶管線"])],
+  ["污水推進", formOptions(["人孔及陰井"])],
+  ["自來水管線", formOptions(["100管","200管","300管","800管"])],
+  ["照明", formOptions(["路燈基座","路燈開關箱基座"])],
+  ["號誌", formOptions(["號誌桿基座","行人桿基座","控制箱基座"])]
+]);
+const concreteStructures = [...concreteComponents.keys()].map(key => new Option(key === "箱涵" ? "排水箱涵" : key, key));
+concreteStructures.push(formOther());
+const rebarComponents = new Map([
+  ["箱涵", formOptions(["人孔","人孔；牆身","人孔；第二昇層牆身","人孔；頂版","底版","牆身","頂版"])],
+  ["路側溝", formOptions(["底版","底版；牆身","頂版","溝蓋板"])],
+  ["集水井", formOptions(["底版","底版；牆身","頂版","溝蓋板"])],
+  ["路側溝支線", formOptions(["底版；牆身","頂版","溝蓋板"])],
+  ["資源區預鑄人孔", formOptions(["無"])]
+]);
+const rebarStructures = [...rebarComponents.keys()].map(key => new Option(key === "箱涵" ? "排水箱涵" : key, key));
+rebarStructures.push(formOther());
+const surveyComponents = new Map([
+  ["箱涵", formOptions(["開挖","PC"])],
+  ["路側溝", formOptions(["開挖","PC"])],
+  ["集水井", formOptions(["開挖","PC"])],
+  ["路側溝支線", formOptions(["開挖","PC"])],
+  ["排水管涵", formOptions(["開挖","無"])],
+  ["共同管道", formOptions(["管底","管段收測","預鑄人孔埋設","人孔框蓋收測"])],
+  ["污水明挖", formOptions(["人孔PC點位","管段收測","人孔框蓋收測"])],
+  ["污水推進", formOptions(["人孔開挖點位","人孔收築","人孔框蓋收測"])],
+  ["自來水管線", formOptions(["無","管段收測"])],
+  ["照明", formOptions(["無","管段收測"])],
+  ["號誌", formOptions(["無","管段收測"])]
+]);
+const surveyStructures = [...surveyComponents.keys()].map(key => new Option(key === "箱涵" ? "排水箱涵" : key, key));
+surveyStructures.push(formOther());
+const formFallback = formOptions(generalComponents.map(option => option.text));
+function updateFormInputs() {
+  for (const [key, id] of [["structure","formStructure"],["component","formComponent"]]) {
+    const visible = ["模板", "混凝土", "鋼線網", "鋼筋", "測量"].includes(field("workTitle").value) && field(key).value === "other";
+    field(id + "Field").hidden = field(id).disabled = !visible;
+  }
+}
 const siteComponents = [new Option("無", "none"), new Option("清除及掘除")];
 const roadComponents = [...siteComponents, new Option("路堤頂75cm外"), new Option("路堤頂75cm內")];
 function updateComponentOptions(type, selected = field("component").value) {
   const component = field("component");
-  const options = type === "CLSM" ? (clsmComponents.get(field("structure").value) ?? clsmNoComponent)
+  const options = type === "測量" ? (surveyComponents.get(field("structure").value) ?? formFallback)
+    : type === "鋼筋" ? (rebarComponents.get(field("structure").value) ?? formFallback)
+    : type === "鋼線網" ? meshComponents
+    : type === "混凝土" ? (concreteComponents.get(field("structure").value) ?? formFallback)
+    : type === "模板" ? (formComponents.get(field("structure").value) ?? formFallback)
+    : type === "CLSM" ? (clsmComponents.get(field("structure").value) ?? clsmNoComponent)
     : type === ductType ? (field("structure").value === "預鑄人孔" ? precastComponents
     : field("structure").value === "用戶管" ? serviceComponents : ductComponents) : type !== embankmentType ? generalComponents
     : field("structure").value === "路堤" ? roadComponents : siteComponents;
   if (component.options.length === options.length && component.options[0] === options[0]) return;
   const entering = !siteComponents.includes(component.options[0]);
   component.replaceChildren(...options);
-  if (type === "CLSM") component.value = options === waterPipes ? "300管" : options === clsmDuctOptions ? "主幹管；管段" : options[0].value;
+  if (type === "鋼線網") component.value = selected === "底版；牆身" ? selected : "頂版";
+  else if (type === "測量" || type === "混凝土" || type === "鋼筋") component.value = options[0].value;
+  else if (type === "模板") component.value = options !== formComponents.get(manholePartName) && options.some(o => o.value === selected) ? selected : options[0].value;
+  else if (type === "CLSM") component.value = options === waterPipes ? "300管" : options === clsmDuctOptions ? "主幹管；管段" : options[0].value;
   else if (type === ductType) component.value = options.some(option => option.value === selected) && selected === "配管" ? selected : options[0].value;
   else if (type !== embankmentType) component.value = "頂版";
   else if (entering && field("structure").value === "路堤") component.value = "清除及掘除";
@@ -724,7 +795,7 @@ function updateOtherBackfillComponent() {
 function updateStructureOptions(workTitle, selected = field("structure").value) {
   const structure = field("structure");
   const backfill = workTitle === "構造物回填";
-  const options = workTitle === "CLSM" ? clsmStructures : workTitle === ductType ? ductStructures : workTitle === embankmentType ? embankmentStructures : backfill ? backfillStructureOptions : generalStructureOptions;
+  const options = workTitle === "測量" ? surveyStructures : workTitle === "鋼筋" ? rebarStructures : workTitle === "鋼線網" ? meshStructures : workTitle === "混凝土" ? concreteStructures : workTitle === "模板" ? formStructures : workTitle === "CLSM" ? clsmStructures : workTitle === ductType ? ductStructures : workTitle === embankmentType ? embankmentStructures : backfill ? backfillStructureOptions : generalStructureOptions;
   if (structure.options[0] !== options[0]) structure.replaceChildren(...options);
   if (backfill && selected === "路側溝支線") selected = "側溝";
   if (!backfill && selected === "側溝") selected = "路側溝支線";
@@ -814,7 +885,7 @@ function updateTitle(event) {
   if (isManholeForm()) {
     const type = inspectionTypeName();
     const stageName = type === "鋼筋" ? stage : stage.replace(/、/g, "");
-    field("titlePreview").textContent = manholePartName + type + (stageName ? "-" + stageName : "");
+    field("titlePreview").textContent = manholePartName + manualManholeComponent() + type + (stageName ? "-" + stageName : "");
     return;
   }
   const surveyKind = field("workTitle").value === "測量" ? surveyLocationKind() : "";
@@ -837,23 +908,32 @@ function inspectionLocationName(roadName = field("roadCode").value.trim(), surve
       : ["管段", "配管"].includes(surveyKind) ? "【" + surveyKind + "；測量】" : "【" + surveyKind + "】";
     return part.replace(/\s*【(?:工作井|預鑄人孔埋設|(?:管段|配管)；測量|[0-9]+管；CLSM)】(?:-測量)?$/i, "") + roadAndChainage + suffix;
   }
-  const structure = field("structure").value;
-  const component = field("component").value;
+  const structure = field("formStructure").disabled ? field("structure").value : field("formStructure").value.trim();
+  const component = field("formComponent").disabled ? field("component").value : field("formComponent").value.trim();
   return part + roadAndChainage
     + (structure && structure !== "none" ? "【" + structure + "】" : "")
     + (component && component !== "none" ? "[" + component + "]" : "");
 }
 function surveyLocationKind() {
+  const structure = field("structure").value;
+  const selected = field("component").value;
+  const component = selected === "other" ? field("formComponent").value.trim() : selected;
+  if (structure === "共同管道") {
+    if (component === "管段收測") return "管段";
+    if (["預鑄人孔埋設", "管段", "配管"].includes(component)) return component;
+  }
+  if (selected === "other") {
+    if (structure === "污水推進" && component === "工作井") return component;
+    if (structure === "自來水管線" && clsmSurveyPipes.includes(component)) return component;
+    return "";
+  }
+  if (structure === "other") return "";
   const part = field("part").value;
-  const component = field("component").value;
-  if (clsmSurveyPipes.includes(component)) return component;
-  const clsmPipe = part.match(/[0-9]+管/g)?.find(pipe => clsmSurveyPipes.includes(pipe));
-  if (clsmPipe) return clsmPipe;
-  if (component === "工作井" || part.includes("工作井")) return "工作井";
-  if (field("workCategory").value !== "共同管道工程") return "";
-  if (component === "預鑄人孔埋設" || part.includes("預鑄人孔埋設")) return "預鑄人孔埋設";
-  return ["管段", "配管"].includes(component) ? component
-    : part.match(/管段|配管/)?.[0] ?? "";
+  if (structure === "自來水管線" && component === "none") {
+    return part.match(/[0-9]+管/g)?.find(pipe => clsmSurveyPipes.includes(pipe)) ?? "";
+  }
+  if (structure === "污水推進" && component === "人孔開挖點位" && part.includes("工作井")) return "工作井";
+  return "";
 }
 for (const type of ["input", "change", "compositionend"]) {
   field("workTitle").closest("section").addEventListener(type, updateTitle);
@@ -1963,9 +2043,13 @@ function inspectionChecklistForType(category) {
   if (category === "模板") return formworkItems;
   return checklistItems;
 }
+function manualManholeComponent() {
+  const name = field("formComponent").value.trim();
+  return !field("formComponent").disabled && name ? "[" + name + "]" : "";
+}
 function isManholeForm() {
-  return ["模板", "鋼筋", "混凝土"].includes(field("workTitle").value.trim())
-    && field("part").value.trim() === manholePartName;
+  return ["模板", "混凝土", "鋼筋"].includes(field("workTitle").value)
+    && field("structure").value === manholePartName;
 }
 let currentChecklist;
 
@@ -2004,10 +2088,8 @@ function applyInspectionProfile(force = false, savedProfile) {
     stages.forEach((stage, index) => { stage.checked = index < 2; });
   }
   concreteManholeMode = useConcreteManhole;
-  if (!restoringDraft && isFormwork && !wasFormwork) component.value = "牆身；頂版";
-  if (!restoringDraft && category === "鋼線網"
-    && ((wasFormwork && component.value === "牆身；頂版")
-      || ["底版", "頂版；牆身", "開挖", "PC", "管段", "配管", "預鑄人孔埋設", "工作井", ...clsmSurveyPipes].includes(component.value))) component.value = "頂版";
+  if (!restoringDraft && isFormwork && !wasFormwork && field("structure").value === "箱涵") component.value = "牆身；頂版";
+  updateFormInputs();
   const entries = inspectionChecklistForType(category);
   const bottomForm = isFormwork && component.value === "底版" && !isManholeForm();
   const checklistChanged = entries !== currentChecklist;
@@ -2018,11 +2100,10 @@ function applyInspectionProfile(force = false, savedProfile) {
   const keepCurrentProfile = component.value === "none" && showingSample && !showingSample.embankment && showingSample !== formworkBottomAfterInspection && !showingSample.manhole && !showingSample.concrete && !showingSample.survey && !showingSample.backfill
     && (isFormwork ? showingSample.formwork : category === "鋼線網" && !showingSample.formwork);
   const concreteBeforeAndDuring = stages[0].checked && stages[1].checked && !stages[2].checked;
-  const surveyLocation = isSurvey ? [field("part").value, field("structure").value, component.value].join(" ").toUpperCase() : "";
   const surveyKind = isSurvey ? surveyLocationKind() : "";
-  const culvertSurveyMatches = surveyLocation.includes("箱涵") && (surveyLocation.includes("PC")
-    ? workCategory.value === "排水工程"
-    : surveyLocation.includes("開挖") && stages.every(stage => stage.checked));
+  const culvertSurveyMatches = isSurvey && field("structure").value === "箱涵" &&
+    ((component.value === "PC" && workCategory.value === "排水工程")
+      || (component.value === "開挖" && stages.every(stage => stage.checked)));
   const profile = restoringDraft ? savedProfile
     : clsm ? clsmProfile(field("structure").value)
     : duct ? ductProfile()
@@ -2040,6 +2121,7 @@ function applyInspectionProfile(force = false, savedProfile) {
       : showingSample?.formwork && showingSample.manhole && !stages[2].checked ? manholeBeforeInspection : manholeAfterInspection)
     : category === "鋼筋" ? generalRebarInspection
     : bottomForm ? (isAfterStageOnly() && field("structure").value === "箱涵" ? formworkBottomAfterInspection : undefined)
+    : isFormwork && field("structure").value !== "箱涵" ? undefined
     : keepCurrentProfile ? showingSample
     : isFormwork && component.value === "頂版" ? formworkTopAfterInspection
     : isFormwork && component.value === "牆身" ? formworkAfterInspection
@@ -2088,13 +2170,13 @@ function applyInspectionProfile(force = false, savedProfile) {
   const changingManholeStage = !force && showingSample?.formwork && showingSample.manhole
     && profile?.formwork && profile.manhole;
   const previousLocationNote = showingSample?.locationNote ?? "";
-  const keepFormFields = (!force && (isSurvey || isBackfill || bottomForm || embankment) && !profile)
+  const leavingFormManhole = isFormwork && showingSample?.manhole && !isManholeForm();
+  const keepFormFields = (!force && ((isSurvey && !showingSample?.survey) || isBackfill || (bottomForm && !leavingFormManhole) || embankment) && !profile)
     || (keepConcreteFields && (!profile?.generalConcrete || field("roadCode").defaultValue !== ""));
   const keepNonCulvertFields = !force && profile === afterBackfillInspection && field("structure").value !== "箱涵";
   showingSample = profile;
   const useSample = Boolean(profile);
-  if (profile?.generalRebar && !restoringDraft) component.value = "人孔";
-  if (profile?.generalConcrete && !restoringDraft && !keepFormFields) component.value = "頂版；牆身";
+  if (enteringConcrete && !restoringDraft && field("structure").value === "箱涵") component.value = "牆身；頂版";
   if (profile?.backfill) {
     const layers = field("backfillLayers");
     const useDefault = force || !layers.value.trim() || layers.value === layers.defaultValue;
@@ -2105,8 +2187,8 @@ function applyInspectionProfile(force = false, savedProfile) {
     const input = field(id);
     if ((keepFormFields && !profile) || keepNonCulvertFields) continue;
     const edited = input.value !== input.defaultValue;
-    const keepEdit = !force && edited && ((embankment && !enteringEmbankment) || isSurvey || isBackfill || bottomForm
-      || (isConcrete && !useConcreteManhole && ["part", "roadCode", "chainage"].includes(id) && input.value));
+    const keepEdit = !force && edited && ((embankment && !enteringEmbankment) || isSurvey || isBackfill || bottomForm || (isFormwork && wasFormwork && !profile?.manhole && !leavingFormManhole)
+      || (isConcrete && !useConcreteManhole && !concreteModeChanged && ["part", "roadCode", "chainage"].includes(id) && input.value));
     const fallback = id === "inspectionNumber" ? (duct ? "C2-PI-CD" : "C2-PI-DN") : "";
     input.defaultValue = profile?.fields[id] ?? fallback;
     if (!changingManholeStage && !keepFormFields && !keepEdit) {
@@ -2136,7 +2218,7 @@ function applyInspectionProfile(force = false, savedProfile) {
       : profile?.formworkAfter ? index === 2 : profile?.formwork ? index < 2 : useSample || index === 0;
   });
   if (useSample && !embankment && !duct && !clsm) {
-    if (!profile.generalConcrete && !profile.survey && !profile.backfill && field("structure").value !== "none") field("structure").value = "箱涵";
+    if (category !== "鋼線網" && category !== "鋼筋" && !isFormwork && !isConcrete && !profile.generalConcrete && !profile.survey && !profile.backfill && field("structure").value !== "none") field("structure").value = "箱涵";
     if (!isConcrete && !profile.survey && !profile.backfill) stages.forEach((stage, index) => { stage.checked = profile.formworkAfter ? index === 2 : !profile.formwork || index < 2; });
   }
   for (const item of checklist.querySelectorAll(".check-item")) {
@@ -2158,6 +2240,9 @@ for (const event of ["input", "change", "compositionend"]) {
 }
 updateOtherInspectionType();
 field("pipeType").addEventListener("change", () => applyInspectionProfile());
+field("formComponent").addEventListener("change", () => {
+  if (field("workTitle").value === "測量") applyInspectionProfile();
+});
 field("component").addEventListener("change", () => {
   updatePipeTypes(field("workTitle").value, field("structure").value, field("component").value);
   applyInspectionProfile();
@@ -2166,7 +2251,7 @@ field("structure").addEventListener("change", () => {
   updateComponentOptions(field("workTitle").value);
   updatePipeTypes(field("workTitle").value, field("structure").value, field("component").value);
   if (["測量", "構造物回填", embankmentType, ductType, "CLSM"].includes(field("workTitle").value)
-    || (field("workTitle").value === "模板" && field("component").value === "底版")) applyInspectionProfile();
+    || ["模板", "混凝土", "鋼線網", "鋼筋"].includes(field("workTitle").value)) applyInspectionProfile();
 });
 field("stages").addEventListener("change", event => {
   const category = field("workTitle").value;
@@ -2182,6 +2267,10 @@ field("stages").addEventListener("change", event => {
 });
 field("part").addEventListener("change", () => {
   const part = field("part").value;
+  if (["模板", "混凝土", "鋼筋"].includes(field("workTitle").value) && part.trim() === manholePartName) {
+    field("structure").value = manholePartName;
+    updateComponentOptions(field("workTitle").value, "none");
+  }
   const leavingManhole = (showingSample?.manhole || concreteManholeMode) && !isManholeForm();
   applyInspectionProfile();
   if (leavingManhole) {
@@ -2279,7 +2368,7 @@ async function printFixedPdf(revision) {
   const locationBottom = showingSample.manhole ? 543 : formworkAfter ? 707 : 748;
   const workflowTop = locationBottom + 6;
   const pdfLocation = showingSample.concrete && showingSample.manhole ? field("concreteLocation").value
-    : !manualMode.checked && showingSample.manhole ? "資源區預鑄人孔(預鑄場)"
+    : !manualMode.checked && showingSample.manhole ? "資源區預鑄人孔(預鑄場)" + manualManholeComponent()
     : !manualMode.checked && showingSample === clsmSurveyInspection ? location.replace(/-測量$/, "")
     : !manualMode.checked && showingSample.generalRebar ? inspectionLocationName() : location;
   const concreteCategoryBottom = showingSample.generalConcrete ? 348 : 346;
@@ -2597,7 +2686,7 @@ field("formStartupNotice").hidden = true;
   <script>const draftFieldIds = [
   "workTitle", "otherWorkTitle", "part", "roadCode", "chainage", "structure", "component", "pipeType",
   "manualName", "inspectionNumber", "inspectionDate", "workCategory", "otherWorkCategory", "contractor", "concreteLocation",
-  "clsmStructure", "clsmComponent", "siteLayer", "backfillLayers", "backfillComponent", "backfillOtherComponent"
+  "formStructure", "formComponent", "clsmStructure", "clsmComponent", "siteLayer", "backfillLayers", "backfillComponent", "backfillOtherComponent"
 ];
 const draftToggleIds = ["upper", "addM", "manualMode"];
 const draftSignatureIds = ["signInspector", "signLead"];
@@ -2713,7 +2802,7 @@ async function restoreInspectionDraft(draft, files) {
     if (!Number.isInteger(index) || !files[index]) throw new Error("invalid attachment");
     return files[index];
   }
-  const fields = {clsmStructure:"", clsmComponent:"", pipeType:"", siteLayer:"8", concreteLocation:"", backfillLayers:"", backfillComponent:"none", backfillOtherComponent:"", ...draft.fields};
+  const fields = {formStructure:"", formComponent:"", clsmStructure:"", clsmComponent:"", pipeType:"", siteLayer:"8", concreteLocation:"", backfillLayers:"", backfillComponent:"none", backfillOtherComponent:"", ...draft.fields};
   const entries = inspectionChecklistForType(fields.workTitle);
   if (!draftFieldIds.every(id => typeof fields[id] === "string")
     || !draftToggleIds.every(id => typeof draft.toggles[id] === "boolean")
@@ -2749,6 +2838,53 @@ async function restoreInspectionDraft(draft, files) {
     if (fields.workTitle === "構造物回填" && fields.structure === "用戶管") {
       fields.structure = "";
       fields.backfillComponent = "用戶管";
+    }
+    if (fields.workTitle === "鋼線網") {
+      for (const [key, options, manual] of [["structure", meshStructures, "formStructure"], ["component", meshComponents, "formComponent"]]) {
+        if (!options.some(option => option.value === fields[key])) {
+          fields[manual] = fields[key] === "none" ? "" : fields[key];
+          fields[key] = "other";
+        }
+      }
+    }
+    if (fields.workTitle === "測量") {
+      if (draft.profile === "utilitySurvey" || draft.profile === "manholeInstallationSurvey") {
+        fields.structure = "共同管道";
+        if (draft.profile === "manholeInstallationSurvey") fields.component = "預鑄人孔埋設";
+        else if (!["管段收測","配管","other"].includes(fields.component)) fields.component = "管段收測";
+      } else if (draft.profile === "workShaftSurvey") {
+        fields.structure = "污水推進";
+        if (fields.component !== "人孔開挖點位") fields.component = "工作井";
+      } else if (draft.profile === "clsmSurvey") {
+        fields.structure = "自來水管線";
+      }
+      if (!surveyStructures.some(o => o.value === fields.structure)) {
+        fields.formStructure = fields.structure === "none" ? "" : fields.structure;
+        fields.structure = "other";
+      }
+      if (!(surveyComponents.get(fields.structure) ?? formFallback).some(o => o.value === fields.component)) {
+        fields.formComponent = fields.component === "none" ? "" : fields.component;
+        fields.component = "other";
+      }
+    }
+    if (["模板", "混凝土", "鋼筋"].includes(fields.workTitle)) {
+      const rebar = fields.workTitle === "鋼筋";
+      const concrete = fields.workTitle === "混凝土";
+      const structures = rebar ? rebarStructures : concrete ? concreteStructures : formStructures;
+      const components = rebar ? rebarComponents : concrete ? concreteComponents : formComponents;
+      if (concrete && fields.component === "頂版；牆身") fields.component = "牆身；頂版";
+      if (fields.part.trim() === manholePartName && (rebar || concrete || !("formStructure" in draft.fields)) && fields.structure !== manholePartName) {
+        fields.structure = manholePartName;
+        fields.component = "none";
+      }
+      if (!structures.some(o => o.value === fields.structure)) {
+        fields.formStructure = fields.structure === "none" ? "" : fields.structure;
+        fields.structure = "other";
+      }
+      if (!(components.get(fields.structure) ?? formFallback).some(o => o.value === fields.component)) {
+        fields.formComponent = fields.component === "none" ? "" : fields.component;
+        fields.component = "other";
+      }
     }
     updateStructureOptions(fields.workTitle, fields.structure);
     fields.structure = field("structure").value;
