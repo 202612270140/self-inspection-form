@@ -8,6 +8,12 @@
 *{box-sizing:border-box}body{margin:0;background:#eff4f6;color:#163649;font:16px/1.5 system-ui,sans-serif}main{max-width:920px;margin:auto;padding:18px 14px 110px}header,nav,.line,summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}header{padding:20px 0}h1,h2{margin:0}h1{font-size:clamp(22px,4vw,30px)}h2{font-size:18px}small,#saved{color:#526c79;font-size:13px}section,details{background:white;border:1px solid #d4e1e6;border-radius:14px;padding:16px;margin:0 0 14px}label{font-size:14px;font-weight:550;min-width:0}input,textarea,select,button,a{font:inherit;color:inherit}input:not([type=checkbox]),textarea,select{display:block;width:100%;min-width:0;max-width:100%;padding:9px;border:1px solid #b4c9d2;border-radius:7px;background:white;font-size:16px;min-height:44px;margin-top:4px}textarea{resize:vertical}input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#08695f}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}.wide{grid-column:1/-1}.half{grid-column:span 2}button,a{border:1px solid #a9c7cd;padding:9px 13px;border-radius:9px;background:white;cursor:pointer;font-weight:600;text-decoration:none;font-size:15px}.primary{color:white;background:#08695f;border-color:#08695f}button:disabled{opacity:.42;cursor:default}summary{cursor:pointer;font-weight:650}summary:after{content:"＋"}details[open]>summary:after{content:"－"}output{color:#08695f;font-weight:700}#tabs{display:flex;overflow:auto;gap:6px;padding:12px 0}#tabs button{min-width:44px}#tabs .used{box-shadow:inset 0 -4px #38b9a0}nav{position:fixed;bottom:0;left:0;right:0;background:#fffffffa;border-top:1px solid #cad9df;padding:12px 10px calc(12px + env(safe-area-inset-bottom));justify-content:center;z-index:2}#sheets{max-width:820px;margin:auto;padding-bottom:110px}canvas{display:block;width:100%;margin:10px auto}#sheets:empty{display:none}#error{color:#ad3526}button:focus-visible,input:focus,textarea:focus{outline:2px solid #168f89} [hidden]{display:none!important}
 @media(max-width:670px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}section,details{padding:12px}nav button,nav a{padding:10px 9px;font-size:14px}header{padding:6px 0 15px}.line label{font-size:13px}}
 @page{size:A4;margin:0}@media print{main,nav{display:none}body{background:white;margin:0}#sheets{padding:0;margin:0;max-width:none}canvas{margin:0;width:210mm;height:296.8mm;break-after:page}canvas:last-child{break-after:auto}}
+#jpgPanel{width:min(94vw,540px);border:0;border-radius:14px;padding:16px;color:#163649;max-height:88vh;overflow:auto}
+#jpgPanel::backdrop{background:#102d42aa}
+#jpgPanel img{width:100%;display:block;margin:12px auto;border:1px solid #cedce2}
+#jpgPanel .line{gap:6px}#jpgPanel a{display:inline-block}
+@media screen and (max-width:540px){nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}nav button,nav a{padding:8px 2px;text-align:center}main,#sheets{padding-bottom:calc(130px + env(safe-area-inset-bottom))}}
+@media print{#jpgPanel{display:none!important}}
 </style>
 <main><header><div><small>春原營造股份有限公司</small><h1>混凝土澆置紀錄表</h1></div><button id="reset">新增空白表</button></header>
 <details id="pourCloud"><summary>雲端草稿</summary>
@@ -28,7 +34,14 @@
 <details id="review"><summary>缺失複查與簽名</summary><div class="grid"><label class="wide">複查結果<select id="fix"><option value="">未勾選</option><option>已完成改善</option><option>未完成改善</option></select></label></div></details>
 <div id="error" role="alert"></div><small>本機只保留最後一份草稿。新增前請先儲存雲端或下載 PDF，列印後可手寫簽名。</small>
 </main><div id="sheets"></div>
-<nav><button id="cloudSave">儲存雲端</button><button id="preview">預覽 A4</button><button id="print">列印</button><button id="download" class="primary">下載 PDF</button><a id="link" hidden>開啟 PDF</a></nav>
+<dialog id="jpgPanel" aria-labelledby="jpgTitle">
+<div class="line"><h2 id="jpgTitle">另存圖片</h2><button id="jpgClose">關閉</button></div>
+<p>每頁一張 JPG。手機也可長按下方圖片儲存至相簿。</p>
+<div class="line"><button id="jpgPrev">上一頁</button><span id="jpgCount" role="status"></span><button id="jpgNext">下一頁</button></div>
+<p><a class="primary" id="jpgFile" download>下載 JPG</a></p>
+<img id="jpgImage" alt="澆置紀錄表圖片預覽">
+</dialog>
+<nav><button id="cloudSave">儲存雲端</button><button id="preview">預覽 A4</button><button id="print">列印</button><button id="jpg" class="primary">另存圖片</button><button id="download" class="primary">下載 PDF</button><a id="link" hidden>開啟 PDF</a></nav>
 <script>
 // Encode the rendered inspection sheets as JPEG pages in a single A4 PDF.
 function makeA4Pdf(images) {
@@ -234,13 +247,40 @@ function render(){
 $('preview').onclick=async()=>{if(await prepare())$('sheets').scrollIntoView()};
 $('print').onclick=async()=>{if(await prepare())window.print()};
 window.onbeforeprint=()=>{if(!$('sheets').children.length)render()};
+function exportName(){return ['混凝土澆置紀錄表',number(),base.date].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g,'_')}
+let jpgIndex=0;
+function showJpg(index){
+ const pages=$('sheets').children;
+ if(!pages[index])return;
+ const src=pages[index].toDataURL('image/jpeg',0.96);
+ if(!src.startsWith('data:image/jpeg;base64,')){
+  if($('jpgPanel').open)$('jpgPanel').close();
+  $('error').textContent='圖片產生失敗，請關閉其他分頁後再試。';
+  $('error').scrollIntoView();return
+ }
+ jpgIndex=index;
+ const page='第'+String(index+1).padStart(2,'0')+'頁';
+ $('jpgImage').src=$('jpgFile').href=src;
+ $('jpgFile').download=exportName()+'_'+page+'.jpg';
+ $('jpgFile').textContent='下載第 '+(index+1)+' 頁 JPG';
+ $('jpgCount').textContent=(index+1)+' / '+pages.length;
+ $('jpgPrev').disabled=index===0;
+ $('jpgNext').disabled=index===pages.length-1;
+ if(!$('jpgPanel').open)$('jpgPanel').showModal();
+ $('jpgPanel').scrollTop=0
+}
+$('jpg').onclick=async()=>{if(await prepare())showJpg(0)};
+$('jpgPrev').onclick=()=>showJpg(jpgIndex-1);
+$('jpgNext').onclick=()=>showJpg(jpgIndex+1);
+$('jpgClose').onclick=()=>$('jpgPanel').close();
+$('jpgPanel').onclose=()=>{$('jpgImage').removeAttribute('src');$('jpgFile').removeAttribute('href')};
 function pdf(){
  return makeA4Pdf([...$('sheets').children].map(c=>({width:c.width,height:c.height,bytes:Uint8Array.from(atob(c.toDataURL('image/jpeg',.96).split(',')[1]),s=>s.charCodeAt(0))})))
 }
 $('download').onclick=async()=>{
  if(!await prepare())return;
  const a=$('link');if(url)URL.revokeObjectURL(url);a.href=url=URL.createObjectURL(pdf());a.target='_blank';a.hidden=false;
- const dl=document.createElement('a');dl.href=url;dl.download=['混凝土澆置紀錄表',number(),base.date].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g,'_')+'.pdf';dl.click()
+ const dl=document.createElement('a');dl.href=url;dl.download=exportName()+'.pdf';dl.click()
 };
 
 const endpoint='https://script.google.com/macros/s/AKfycbxZkt0cgT8wOI_tFXL1nGiomOkN-WaD7hrU7EmOpkvhgjV6fxPUGdANJgW0iO-nBe9gbw/exec', worker=$('worker'),msg=$('cloudMsg'),list=$('historyList');
