@@ -108,13 +108,14 @@ let state={base:{project,pre:true,mid:true,post:true},rows:[{}]},i=0,url='';
 try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
 const base=state.base,rows=state.rows,used=r=>Object.values(r||{}).some(Boolean),sum=n=>Number(rows.slice(0,n).reduce((s,r)=>s+Number(r.qty||0),0).toFixed(8));
 const jobs={
- '地盤高程控制(整地)工程':['GC','金鋒'],'道路工程':['RO','金鋒'],'污水工程':['SC','金鋒','元宸'],
+ '地盤高程控制(整地)工程':['GC','金鋒'],'道路工程':['RO','金鋒'],'污水管線工程':['SC','金鋒','元宸'],
  '排水工程':['DN','上宸','順厚倡'],'共同管道工程':['CD','順厚倡','奇鴻'],'自來水工程':['WS','笙暘'],'照明及號誌工程':['IS','西北','合祥']
 };
 const mixes={'350':['35425'],'280':['28449(信一)','C2800552Y(慶龍)'],'210':['21442(信一)','C2100552Y(慶龍)'],'210水中':['21211'],'140':['14441(信一)','C1400552Y(慶龍)'],'140II水中':['14207'],'CLSM(焚化)':['UH011553(40-80焚)'],'CLSM':['UH011553(20-50)']};
 const strengthList=['350','280','210','210水中','140','140II水中','CLSM(焚化)','CLSM'];
 const num=$('num'),wrap=document.createElement('div'),prefix=document.createElement('span');
 wrap.className='number';num.before(wrap);wrap.append(prefix,num);num.placeholder='輸入流水號';
+if(base.work==='污水工程' && !base.workManual)base.work='污水管線工程';
 const oldNumber=String(base.num||'').match(/^C2-PI-([A-Za-z]{2})-(.*)$/);
 if(oldNumber){base.num=oldNumber[2];if(!jobs[base.work])base.code=oldNumber[1]}
 function code(){return jobs[base.work]?.[0] || base.code || 'XX'}
